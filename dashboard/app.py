@@ -103,56 +103,27 @@ if "synthetic_curve" not in st.session_state:
     st.session_state.synthetic_curve = None
 
 
+# ── Server-side config (never rendered in the UI — keys stay secret) ──
+backend       = os.getenv("LLM_BACKEND", "groq").lower()
+_backend_keys = {"anthropic": "ANTHROPIC_API_KEY", "groq": "GROQ_API_KEY"}
+llm_api_key   = os.getenv(_backend_keys.get(backend, ""), "")
+fred_key      = os.getenv("FRED_API_KEY", "")
+
+backend_ready = bool(llm_api_key) if backend in _backend_keys else True
+
+
 # ── Sidebar ───────────────────────────────────────────────────────
 with st.sidebar:
     st.markdown("## ⚙️ Configuration")
-
-    backends = ["groq", "ollama", "anthropic"]
-    default_backend = os.getenv("LLM_BACKEND", "groq").lower()
-    backend = st.radio(
-        "LLM Backend",
-        backends,
-        index=backends.index(default_backend) if default_backend in backends else 0,
-        horizontal=True,
-        help="Groq is a fast hosted API (needs a free key). Ollama runs locally. Anthropic uses the Claude API.",
-    )
-
-    llm_api_key  = ""
-    ollama_model = os.getenv("OLLAMA_MODEL", "qwen2.5")
-    ollama_url   = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-    groq_model   = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
-
-    if backend == "anthropic":
-        llm_api_key = st.text_input(
-            "Anthropic API Key",
-            value=os.getenv("ANTHROPIC_API_KEY", ""),
-            type="password",
-            help="Required to run the agents with Claude",
-        )
-    elif backend == "groq":
-        llm_api_key = st.text_input(
-            "Groq API Key",
-            value=os.getenv("GROQ_API_KEY", ""),
-            type="password",
-            help="Free key at console.groq.com/keys",
-        )
-        groq_model = st.text_input("Groq Model", value=groq_model)
-    else:
-        ollama_url = st.text_input("Ollama URL", value=ollama_url)
-        ollama_model = st.text_input("Ollama Model", value=ollama_model)
-        st.caption(f"Make sure `ollama serve` is running and you've run `ollama pull {ollama_model}`.")
-
-    fred_key = st.text_input(
-        "FRED API Key (optional)",
-        value=os.getenv("FRED_API_KEY", ""),
-        type="password",
-        help="For live SOFR / Treasury data. Free at fred.stlouisfed.org",
-    )
+    st.caption(f"LLM backend: **{backend}**")
+    if not backend_ready:
+        st.caption("⚠️ Backend not configured on the server — analysis is disabled.")
 
     use_live = st.toggle(
         "Use live FRED data",
         value=bool(fred_key),
         disabled=not bool(fred_key),
+        help="Falls back to realistic synthetic data when no FRED key is configured on the server.",
     )
 
     st.markdown("---")
@@ -178,7 +149,7 @@ with st.sidebar:
     show_scenarios = st.checkbox("Show scenario P&L",  value=True)
 
     st.markdown("---")
-    run_disabled = backend in ("anthropic", "groq") and not bool(llm_api_key)
+    run_disabled = not backend_ready
     run_btn = st.button(
         "🚀 Run Analysis",
         type="primary",
@@ -186,7 +157,7 @@ with st.sidebar:
         disabled=run_disabled,
     )
     if run_disabled:
-        st.caption(f"⚠️ Enter a {backend.capitalize()} API key to run, or switch backend.")
+        st.caption(f"⚠️ {backend.capitalize()} backend has no API key configured on the server.")
 
 
 # ── Header ────────────────────────────────────────────────────────
@@ -204,12 +175,6 @@ st.markdown("---")
 # ── Run pipeline ──────────────────────────────────────────────────
 if run_btn:
     query = custom_query.strip() if query_mode == "Custom query" and custom_query.strip() else "auto"
-
-    if backend == "ollama":
-        os.environ["OLLAMA_BASE_URL"] = ollama_url
-        os.environ["OLLAMA_MODEL"]    = ollama_model
-    elif backend == "groq":
-        os.environ["GROQ_MODEL"] = groq_model
 
     with st.spinner("🤖 Agents running — this takes ~30-90 seconds …"):
         try:
