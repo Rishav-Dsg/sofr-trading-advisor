@@ -20,6 +20,8 @@ langgraph>=0.1.0
 anthropic>=0.25.0
 # Ollama — only required if LLM_BACKEND=ollama
 langchain-ollama>=0.1.0
+# Groq — only required if LLM_BACKEND=groq
+groq>=0.11.0
 
 # ── RAG / Embeddings ────────────────────────────────────────────
 sentence-transformers>=3.0.0

@@ -17,13 +17,15 @@ FRED_API_KEY: str = os.getenv("FRED_API_KEY", "")
 ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "")
 
 # ── LLM Backend ─────────────────────────────────────────────────
-# Set LLM_BACKEND=ollama in .env to use a local Ollama model instead
-# of Claude. Make sure Ollama is running (`ollama serve`) and you have
-# pulled a model (`ollama pull qwen2.5`).
-LLM_BACKEND: str = os.getenv("LLM_BACKEND", "anthropic")  # "anthropic" | "ollama"
+# Set LLM_BACKEND=ollama for a local model, or LLM_BACKEND=groq for
+# Groq's hosted fast-inference API (no local server needed — good fit
+# for cloud deploys like Streamlit Community Cloud).
+LLM_BACKEND: str = os.getenv("LLM_BACKEND", "anthropic")  # "anthropic" | "ollama" | "groq"
 OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "qwen2.5")
 OLLAMA_TEMPERATURE: float = float(os.getenv("OLLAMA_TEMPERATURE", "0.2"))
+GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
+GROQ_MODEL: str = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
 
 # ── FRED Series IDs ─────────────────────────────────────────────
 FRED_SERIES = {

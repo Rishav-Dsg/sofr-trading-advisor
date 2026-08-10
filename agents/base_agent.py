@@ -27,6 +27,8 @@ def _make_client(api_key: str = "", backend: str = ""):
     backend = (backend or os.getenv("LLM_BACKEND", "anthropic")).lower()
     if backend == "ollama":
         return _OllamaClient()
+    if backend == "groq":
+        return _GroqClient(api_key=api_key)
     import anthropic
     return anthropic.Anthropic(api_key=api_key)
 
@@ -239,6 +241,72 @@ class _FakeToolUse:
         self.id = f"ollama_tool_{_FakeToolUse._counter}"
 
 
+# ── Groq client ───────────────────────────────────────────────────
+
+class _GroqClient:
+    """
+    Wraps the Groq SDK (OpenAI-compatible chat completions) behind the
+    same .messages.create() interface as the Anthropic SDK. Reuses the
+    Ollama adapter's prompt-based tool-call protocol (fenced ```tool_call
+    JSON blocks, parsed by _OllamaResponse) since Groq's hosted open
+    models don't share Anthropic's tool_use response schema.
+    """
+
+    def __init__(self, api_key: str = ""):
+        from groq import Groq
+
+        self.model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+        self._client = Groq(api_key=api_key or os.getenv("GROQ_API_KEY", ""))
+        logger.info("Groq ready | model=%s", self.model)
+
+    @property
+    def messages(self):
+        return self
+
+    def create(
+        self,
+        model: str = "",
+        max_tokens: int = MAX_TOKENS,
+        system: str = "",
+        messages: list = None,
+        tools: list = None,
+        temperature: float = 0.2,
+        **kwargs,
+    ) -> "_OllamaResponse":
+        messages = messages or []
+
+        full_system = system
+        if tools:
+            full_system += _OllamaClient._tool_instructions(tools)
+
+        chat_messages = [{"role": "system", "content": full_system}]
+        for msg in messages:
+            role = "assistant" if msg.get("role") == "assistant" else "user"
+            chat_messages.append({
+                "role": role,
+                "content": _OllamaClient._flatten_content(msg.get("content", "")),
+            })
+
+        for attempt in range(MAX_RETRIES):
+            try:
+                print(f"  [LLM] Calling Groq/{self.model} (attempt {attempt + 1}) …", flush=True)
+                response = self._client.chat.completions.create(
+                    model=self.model,
+                    messages=chat_messages,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                )
+                text = response.choices[0].message.content or ""
+                print(f"  [LLM] Response received ({len(text)} chars)", flush=True)
+                return _OllamaResponse(text)
+            except Exception as exc:
+                if attempt == MAX_RETRIES - 1:
+                    raise
+                wait = 2 ** attempt
+                print(f"  [LLM] Error: {exc} — retrying in {wait}s …")
+                time.sleep(wait)
+
+
 # ── Base agent ────────────────────────────────────────────────────
 
 class BaseAgent(ABC):
@@ -286,33 +354,6 @@ class BaseAgent(ABC):
                     raise
                 time.sleep(2 ** attempt)
         raise RuntimeError(f"{self.name}: max retries exceeded")
-
-
-    def chat(
-    self,
-    messages: list[dict],
-    temperature: float = 0.2,
-) -> str:
-        """
-        Simple one-shot chat without tool calling.
-        Used by MarketAgent, RiskAgent and StrategyAgent.
-        """
-
-        response = self.client.messages.create(
-            model=self._model_name(),
-            max_tokens=MAX_TOKENS,
-            system=self.system_prompt,
-            messages=messages,
-            temperature=temperature,
-        )
-
-        text = []
-
-        for block in response.content:
-            if getattr(block, "type", "") == "text":
-                text.append(block.text)
-
-        return "\n".join(text)
 
     def chat_with_tools(
         self,
@@ -380,7 +421,7 @@ class BaseAgent(ABC):
         return self._extract_text_from_conversation(conversation)
 
     def _model_name(self) -> str:
-        if self.backend == "ollama":
+        if self.backend in ("ollama", "groq"):
             return self.client.model
         return ANTHROPIC_MODEL
 

@@ -9,7 +9,7 @@ Usage:
     python run.py test          # Run all tests
     python run.py setup         # First-time setup check
 
-LLM backend is controlled by LLM_BACKEND in .env ("anthropic" or "ollama").
+LLM backend is controlled by LLM_BACKEND in .env ("anthropic", "ollama", or "groq").
 """
 import sys
 import os
@@ -53,7 +53,10 @@ def cmd_pipeline():
     """Run the full pipeline in the terminal and print a summary."""
     backend = _load_env()
 
-    api_key  = os.getenv("ANTHROPIC_API_KEY", "")
+    if backend == "groq":
+        api_key = os.getenv("GROQ_API_KEY", "")
+    else:
+        api_key = os.getenv("ANTHROPIC_API_KEY", "")
     fred_key = os.getenv("FRED_API_KEY", "")
 
     if backend == "anthropic":
@@ -63,7 +66,7 @@ def cmd_pipeline():
             print("   Or switch to a local model: set LLM_BACKEND=ollama in .env")
             sys.exit(1)
     elif backend == "ollama":
-        print("ℹ️  Using local Ollama backend — no Anthropic key required.")
+        print("ℹ️  Using local Ollama backend — no API key required.")
         print(f"   Model:    {os.getenv('OLLAMA_MODEL', 'qwen2.5')}")
         print(f"   Base URL: {os.getenv('OLLAMA_BASE_URL', 'http://localhost:11434')}")
         try:
@@ -74,8 +77,15 @@ def cmd_pipeline():
             print("   Start it with:  ollama serve")
             print(f"   Then pull a model: ollama pull {os.getenv('OLLAMA_MODEL', 'qwen2.5')}")
             sys.exit(1)
+    elif backend == "groq":
+        groq_key = os.getenv("GROQ_API_KEY", "")
+        if not groq_key or groq_key == "your_groq_api_key_here":
+            print("❌ LLM_BACKEND=groq but GROQ_API_KEY is not set in .env")
+            print("   Get a free key at https://console.groq.com/keys")
+            sys.exit(1)
+        print(f"ℹ️  Using Groq backend — model {os.getenv('GROQ_MODEL', 'llama-3.3-70b-versatile')}")
     else:
-        print(f"❌ Unknown LLM_BACKEND={backend!r}. Use 'anthropic' or 'ollama'.")
+        print(f"❌ Unknown LLM_BACKEND={backend!r}. Use 'anthropic', 'ollama', or 'groq'.")
         sys.exit(1)
 
     print("=" * 60)
@@ -209,6 +219,13 @@ def cmd_setup():
         except Exception:
             checks.append(("❌", f"Ollama not reachable at {base_url} — run `ollama serve`"))
         checks.append(("ℹ️ ", f"OLLAMA_MODEL = {model} — make sure you've run `ollama pull {model}`"))
+    elif backend == "groq":
+        gk = os.getenv("GROQ_API_KEY", "")
+        if gk and gk != "your_groq_api_key_here":
+            checks.append(("✅", f"GROQ_API_KEY set ({gk[:8]}…)"))
+        else:
+            checks.append(("❌", "GROQ_API_KEY not set — get one at https://console.groq.com/keys"))
+        checks.append(("ℹ️ ", f"GROQ_MODEL = {os.getenv('GROQ_MODEL', 'llama-3.3-70b-versatile')}"))
 
     fk = os.getenv("FRED_API_KEY", "")
     if fk and fk != "your_fred_api_key_here":
@@ -228,6 +245,8 @@ def cmd_setup():
     ]
     if backend == "anthropic":
         packages.append(("anthropic", "anthropic"))
+    elif backend == "groq":
+        packages.append(("groq", "groq"))
     else:
         packages.append(("langchain_ollama", "langchain-ollama"))
 

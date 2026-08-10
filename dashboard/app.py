@@ -107,25 +107,36 @@ if "synthetic_curve" not in st.session_state:
 with st.sidebar:
     st.markdown("## ⚙️ Configuration")
 
+    backends = ["groq", "ollama", "anthropic"]
+    default_backend = os.getenv("LLM_BACKEND", "groq").lower()
     backend = st.radio(
         "LLM Backend",
-        ["ollama", "anthropic"],
-        index=0 if os.getenv("LLM_BACKEND", "anthropic").lower() == "ollama" else 1,
+        backends,
+        index=backends.index(default_backend) if default_backend in backends else 0,
         horizontal=True,
-        help="Ollama runs locally and is free. Anthropic uses the Claude API.",
+        help="Groq is a fast hosted API (needs a free key). Ollama runs locally. Anthropic uses the Claude API.",
     )
 
-    anthropic_key = ""
+    llm_api_key  = ""
     ollama_model = os.getenv("OLLAMA_MODEL", "qwen2.5")
     ollama_url   = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+    groq_model   = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
 
     if backend == "anthropic":
-        anthropic_key = st.text_input(
+        llm_api_key = st.text_input(
             "Anthropic API Key",
             value=os.getenv("ANTHROPIC_API_KEY", ""),
             type="password",
             help="Required to run the agents with Claude",
         )
+    elif backend == "groq":
+        llm_api_key = st.text_input(
+            "Groq API Key",
+            value=os.getenv("GROQ_API_KEY", ""),
+            type="password",
+            help="Free key at console.groq.com/keys",
+        )
+        groq_model = st.text_input("Groq Model", value=groq_model)
     else:
         ollama_url = st.text_input("Ollama URL", value=ollama_url)
         ollama_model = st.text_input("Ollama Model", value=ollama_model)
@@ -167,7 +178,7 @@ with st.sidebar:
     show_scenarios = st.checkbox("Show scenario P&L",  value=True)
 
     st.markdown("---")
-    run_disabled = backend == "anthropic" and not bool(anthropic_key)
+    run_disabled = backend in ("anthropic", "groq") and not bool(llm_api_key)
     run_btn = st.button(
         "🚀 Run Analysis",
         type="primary",
@@ -175,7 +186,7 @@ with st.sidebar:
         disabled=run_disabled,
     )
     if run_disabled:
-        st.caption("⚠️ Enter an Anthropic API key to run, or switch to Ollama.")
+        st.caption(f"⚠️ Enter a {backend.capitalize()} API key to run, or switch backend.")
 
 
 # ── Header ────────────────────────────────────────────────────────
@@ -197,6 +208,8 @@ if run_btn:
     if backend == "ollama":
         os.environ["OLLAMA_BASE_URL"] = ollama_url
         os.environ["OLLAMA_MODEL"]    = ollama_model
+    elif backend == "groq":
+        os.environ["GROQ_MODEL"] = groq_model
 
     with st.spinner("🤖 Agents running — this takes ~30-90 seconds …"):
         try:
@@ -204,7 +217,7 @@ if run_btn:
 
             progress = st.progress(0, text="Loading Fed documents …")
             orch = build_orchestrator(
-                api_key=anthropic_key,
+                api_key=llm_api_key,
                 fred_api_key=fred_key if use_live else "",
                 use_real_data=use_live,
                 backend=backend,

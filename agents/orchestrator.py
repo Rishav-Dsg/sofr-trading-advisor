@@ -272,7 +272,7 @@ def build_orchestrator(
     If use_real_data=True and both API keys are set, fetches live FRED
     data and real Fed documents. Otherwise uses synthetic data.
 
-    `backend` selects the LLM: "anthropic" (default) or "ollama".
+    `backend` selects the LLM: "anthropic" (default), "ollama", or "groq".
     If not passed explicitly, falls back to the LLM_BACKEND env var.
     When using Ollama, `api_key` can be left blank.
 
