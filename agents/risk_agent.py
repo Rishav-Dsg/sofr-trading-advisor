@@ -180,13 +180,11 @@ Return ONLY valid JSON:
 
         if self.curve and self.curve_analytics:
             try:
-                df = self.curve_analytics.dv01_ladder(self.curve, default_positions)
-                logger.debug("DV01 ladder:\n%s", df)
-                ladder = df.set_index("position")["dv01_usd"].to_dict()
-                net = ladder.pop("NET", sum(ladder.values()))
+                result = self.curve_analytics.dv01_ladder_fast(self.curve, default_positions)
+                logger.debug("DV01 ladder: %s", result)
                 return json.dumps({
-                    "dv01_by_tenor": {k: round(v, 2) for k, v in ladder.items()},
-                    "net_dv01": round(net, 2),
+                    "dv01_by_tenor": result["dv01_by_position"],
+                    "net_dv01": result["net_dv01"],
                 })
             except Exception as exc:
                 logger.warning("Live DV01 failed: %s", exc)
@@ -218,8 +216,8 @@ Return ONLY valid JSON:
         if self.curve and self.curve_analytics:
             try:
                 positions = {"long_2y": (2.0, 10_000_000)}
-                pnl = self.curve_analytics.scenario_pnl(self.curve, positions)
-                results = {str(k): round(float(v), 0) for k, v in pnl["TOTAL"].items()}
+                pnl = self.curve_analytics.scenario_pnl_fast(self.curve, positions)
+                results = {name: data["total"] for name, data in pnl.items()}
             except Exception:
                 pass
 

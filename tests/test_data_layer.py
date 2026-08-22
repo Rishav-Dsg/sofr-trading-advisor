@@ -217,6 +217,47 @@ class TestCurveAnalytics:
         assert pnl.loc["−50bp", "TOTAL"] > 0  # rates fall → long gains
         assert pnl.loc["+50bp", "TOTAL"] < 0  # rates rise → long loses
 
+    def test_dv01_ladder_fast_matches_original(self, curve, analytics):
+        positions = {
+            "SR3H5_long":  (0.21, 10_000_000),
+            "SR3M5_short": (0.46, -5_000_000),
+            "SR3U5_long":  (0.71,  7_500_000),
+        }
+        df = analytics.dv01_ladder(curve, positions)
+        fast = analytics.dv01_ladder_fast(curve, positions)
+
+        for label, (tenor, notional) in positions.items():
+            assert fast["dv01_by_position"][label] == pytest.approx(
+                df.loc[df["position"] == label, "dv01_usd"].iloc[0], abs=0.01
+            )
+        # NET vs net_dv01 can differ by a fraction of a cent — dv01_ladder()
+        # rounds each position before summing, dv01_ladder_fast() sums
+        # unrounded values and rounds once at the end.
+        assert fast["net_dv01"] == pytest.approx(df.loc["NET", "dv01_usd"], abs=0.05)
+
+    def test_dv01_ladder_fast_empty(self, curve, analytics):
+        assert analytics.dv01_ladder_fast(curve, {}) == {"dv01_by_position": {}, "net_dv01": 0.0}
+
+    def test_scenario_pnl_fast_matches_original(self, curve, analytics):
+        positions = {"long_2y": (2.0, 10_000_000), "short_5y": (5.0, -3_000_000)}
+        df = analytics.scenario_pnl(curve, positions)
+        fast = analytics.scenario_pnl_fast(curve, positions)
+
+        assert set(fast.keys()) == set(df.index)
+        for scenario in df.index:
+            assert fast[scenario]["total"] == pytest.approx(df.loc[scenario, "TOTAL"], abs=0.5)
+            for label in positions:
+                assert fast[scenario]["by_position"][label] == pytest.approx(
+                    df.loc[scenario, label], abs=0.5
+                )
+
+    def test_scenario_pnl_fast_direction(self, curve, analytics):
+        """Long position gains when rates fall — same invariant as test_pnl_direction."""
+        positions = {"long_2y": (2.0, 10_000_000)}
+        pnl = analytics.scenario_pnl_fast(curve, positions)
+        assert pnl["−50bp"]["total"] > 0
+        assert pnl["+50bp"]["total"] < 0
+
 
 # ── Futures ingestion tests ──────────────────────────────────────
 
