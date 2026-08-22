@@ -95,7 +95,17 @@ class VectorStore:
         # the cosine similarity — no need to divide by norms again.
         scores = self.embeddings @ query_embedding  # shape (n_chunks,)
 
-        order = np.argsort(scores)[::-1]
+        # No filters means the first n_results by score are exactly the
+        # answer, so a partial top-k selection is enough — no need to
+        # fully sort every chunk to find a handful of winners. Filters
+        # can eliminate top-scored chunks, so those cases still walk the
+        # full ranking to make sure n_results survivors are found.
+        has_filters = bool(where or collection or date_from or date_to)
+        if has_filters or n_results >= len(scores):
+            order = np.argsort(scores)[::-1]
+        else:
+            top = np.argpartition(-scores, n_results)[:n_results]
+            order = top[np.argsort(-scores[top])]
 
         results: list[SearchResult] = []
         for idx in order:
@@ -126,6 +136,88 @@ class VectorStore:
                 break
 
         return results
+
+    def query_batch(
+        self,
+        query_texts: list[str],
+        n_results: int = 5,
+        where: dict | None = None,
+        collection: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> list[list[SearchResult]]:
+        """
+        Semantic search for several queries at once.
+
+        Batches the embedding, similarity, and top-k steps across all
+        queries instead of looping over query() — one encode() call
+        instead of N, and one batched top-k instead of N separate
+        single-vector searches. Filter semantics are identical to
+        query(); results[i] corresponds to query_texts[i].
+
+        Uses torch.topk for the batched top-k step: profiling showed
+        numpy's argpartition doesn't parallelize across rows the way
+        the similarity matmul does, so it becomes the bottleneck once
+        many queries are batched together — torch's implementation
+        does scale with batch size.
+        """
+        if not self.chunks or self.embeddings is None or not query_texts:
+            return [[] for _ in query_texts]
+
+        import torch
+
+        query_embeddings = self.model.encode(
+            list(query_texts),
+            convert_to_numpy=True,
+            normalize_embeddings=True,
+        ).astype(np.float32)
+
+        corpus = torch.from_numpy(self.embeddings)
+        queries = torch.from_numpy(query_embeddings)
+        scores = queries @ corpus.T  # (n_queries, n_chunks)
+
+        has_filters = bool(where or collection or date_from or date_to)
+        # Over-fetch when filters are present, since some top-scored
+        # chunks may get filtered out and need replacements from further
+        # down the ranking — same reasoning as the has_filters branch in
+        # query() above, just applied per-row for the batched case.
+        k = len(self.chunks) if has_filters else min(n_results, len(self.chunks))
+        top_scores, top_idx = torch.topk(scores, k, dim=1)
+
+        all_results: list[list[SearchResult]] = []
+        for qi in range(len(query_texts)):
+            results: list[SearchResult] = []
+            for rank in range(k):
+                idx = int(top_idx[qi, rank])
+                chunk = self.chunks[idx]
+
+                if where:
+                    src_filter = where.get("source")
+                    if src_filter and chunk.source != src_filter:
+                        continue
+
+                if collection == "economic_data" and chunk.source not in _ECON_SOURCES:
+                    continue
+
+                if date_from and chunk.date and chunk.date < date_from:
+                    continue
+                if date_to and chunk.date and chunk.date > date_to:
+                    continue
+
+                results.append(SearchResult(
+                    text=chunk.text,
+                    title=chunk.title,
+                    source=chunk.source,
+                    date=chunk.date,
+                    score=float(top_scores[qi, rank]),
+                ))
+
+                if len(results) >= n_results:
+                    break
+
+            all_results.append(results)
+
+        return all_results
 
     # ── Introspection ────────────────────────────────────────────
 

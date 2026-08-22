@@ -139,22 +139,26 @@ Return ONLY valid JSON, no explanation, no markdown:
         seen: set[str] = set()
         results = []
 
-        for query in _RETRIEVAL_QUERIES:
-            try:
-                hits = self.vector_store.query(query, n_results=_N_RESULTS_PER_QUERY)
-                for hit in hits:
-                    key = hit.text[:100]
-                    if key not in seen:
-                        seen.add(key)
-                        results.append({
-                            "text":   hit.text[:_MAX_CHUNK_CHARS],
-                            "source": getattr(hit, "source", ""),
-                            "date":   getattr(hit, "date", ""),
-                            "title":  getattr(hit, "title", ""),
-                            "score":  round(getattr(hit, "score", 0.0), 3),
-                        })
-            except Exception as exc:
-                logger.warning("MacroAgent retrieval query failed: %s", exc)
+        try:
+            batches = self.vector_store.query_batch(
+                _RETRIEVAL_QUERIES, n_results=_N_RESULTS_PER_QUERY
+            )
+        except Exception as exc:
+            logger.warning("MacroAgent batch retrieval failed: %s", exc)
+            batches = []
+
+        for hits in batches:
+            for hit in hits:
+                key = hit.text[:100]
+                if key not in seen:
+                    seen.add(key)
+                    results.append({
+                        "text":   hit.text[:_MAX_CHUNK_CHARS],
+                        "source": getattr(hit, "source", ""),
+                        "date":   getattr(hit, "date", ""),
+                        "title":  getattr(hit, "title", ""),
+                        "score":  round(getattr(hit, "score", 0.0), 3),
+                    })
 
         results.sort(key=lambda r: r["score"], reverse=True)
         results = results[:8]

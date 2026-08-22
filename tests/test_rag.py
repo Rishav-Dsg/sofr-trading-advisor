@@ -95,3 +95,35 @@ def test_vector_store_empty_query_handles_gracefully():
 def test_vector_store_stats(store, chunks):
     stats = store.stats()
     assert stats["total"] == len(chunks)
+
+
+def test_vector_store_query_batch_matches_single_query(store):
+    """query_batch() must return the same results as calling query() per text."""
+    texts = ["rate cuts inflation", "federal reserve interest rate cuts", "labor market"]
+    batched = store.query_batch(texts, n_results=3)
+    assert len(batched) == len(texts)
+
+    for text, batch_results in zip(texts, batched):
+        single_results = store.query(query_text=text, n_results=3)
+        assert [r.text for r in batch_results] == [r.text for r in single_results]
+        for b, s in zip(batch_results, single_results):
+            assert abs(b.score - s.score) < 1e-4
+
+
+def test_vector_store_query_batch_source_filter(store):
+    batched = store.query_batch(
+        ["monetary policy"], n_results=5, where={"source": "fomc_minutes"}
+    )
+    assert len(batched) == 1
+    for r in batched[0]:
+        assert r.source == "fomc_minutes"
+
+
+def test_vector_store_query_batch_empty_store():
+    empty_store = VectorStore()
+    results = empty_store.query_batch(["anything", "something else"], n_results=5)
+    assert results == [[], []]
+
+
+def test_vector_store_query_batch_empty_queries(store):
+    assert store.query_batch([], n_results=5) == []
