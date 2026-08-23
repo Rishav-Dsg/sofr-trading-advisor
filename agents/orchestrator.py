@@ -68,6 +68,7 @@ class SOFROrchestrator:
         curve=None,
         curve_analytics=None,
         spread_history=None,
+        rate_history=None,
         sofr_rate: float = 5.33,
         backend: str = "",
     ):
@@ -94,6 +95,7 @@ class SOFROrchestrator:
             api_key=api_key,
             curve=curve,
             curve_analytics=curve_analytics,
+            rate_history=rate_history,
             backend=self.backend,
         )
         self.strategy_agent = StrategyAgent(api_key=api_key, backend=self.backend)
@@ -308,6 +310,7 @@ def build_orchestrator(
     curve = None
     analytics = None
     spread_history = None
+    rate_history = None
     sofr_rate = 5.307
 
     if use_real_data and fred_api_key:
@@ -342,7 +345,8 @@ def build_orchestrator(
             spread_history = analytics.historical_spreads(history)
             print("\nSPREAD HISTORY")
             print(spread_history.tail())
-            print() 
+            print()
+            rate_history = fred_df["sofr"].dropna()
             sofr_rate = float(fred_df["sofr"].dropna().iloc[-1])
             logger.info("Live FRED data loaded. SOFR: %.3f%%", sofr_rate)
         except Exception as exc:
@@ -354,6 +358,7 @@ def build_orchestrator(
         curve=curve,
         curve_analytics=analytics,
         spread_history=spread_history,
+        rate_history=rate_history,
         sofr_rate=sofr_rate,
         backend=backend,
     )

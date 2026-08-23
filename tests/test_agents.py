@@ -329,6 +329,36 @@ class TestRiskAgent:
         assert "move_index" in data
         assert "vol_regime" in data
 
+    def test_vol_metrics_fallback_unchanged_without_rate_history(self, agent):
+        """No rate_history passed (the default) -> byte-identical to the
+        original hardcoded stub, same as before this feature existed."""
+        data = json.loads(agent._get_vol_metrics())
+        assert data["move_index"] == 128.4
+        assert data["vol_regime"] == "elevated"
+        assert data["source"] == "synthetic"
+
+    def test_vol_metrics_uses_real_data_when_rate_history_given(self):
+        from data.ingestion.fred_ingestion import FREDIngestion
+
+        fred = FREDIngestion(api_key="")
+        sofr = fred.fetch("SOFR", start="2023-01-01")
+
+        agent = RiskAgent(api_key="test-key", rate_history=sofr)
+        data = json.loads(agent._get_vol_metrics())
+
+        assert data["source"] == "realized"
+        assert data["vol_regime"] in {"low", "normal", "elevated", "high"}
+        # Real reading should not coincidentally equal the old hardcoded stub.
+        assert data["move_index"] != 128.4
+
+    def test_vol_metrics_falls_back_on_too_little_history(self):
+        import pandas as pd
+        short_series = pd.Series([4.3, 4.31, 4.29], index=pd.bdate_range("2025-01-01", periods=3))
+        agent = RiskAgent(api_key="test-key", rate_history=short_series)
+        data = json.loads(agent._get_vol_metrics())
+        assert data["source"] == "synthetic"
+        assert data["move_index"] == 128.4
+
     def test_risk_limit_check_within(self, agent):
         data = json.loads(agent._check_risk_limits(10_000, {}))
         assert data["within_limits"] is True

@@ -41,10 +41,11 @@ Return ONLY valid JSON:
     "raw_analysis": ""
 }"""
 
-    def __init__(self, api_key: str = "", curve=None, curve_analytics=None, backend: str = ""):
+    def __init__(self, api_key: str = "", curve=None, curve_analytics=None, rate_history=None, backend: str = ""):
         super().__init__(api_key=api_key, backend=backend)
         self.curve = curve
         self.curve_analytics = curve_analytics
+        self.rate_history = rate_history  # pd.Series of a short rate over time, for realized vol
 
     def run(self, state: PlatformState) -> PlatformState:
         self.start(state)
@@ -69,7 +70,7 @@ Return ONLY valid JSON:
             scenario = json.loads(self._run_scenario_simulation())
 
             move_index = float(vol.get("move_index", 128.4))
-            vol_regime = _derive_vol_regime(move_index)
+            vol_regime = vol.get("vol_regime") or _derive_vol_regime(move_index)
 
             # ── Step 2: Deterministic position sizing ─────────────
             position_sizing = self._compute_position_sizing(curve, move_index)
@@ -199,10 +200,36 @@ Return ONLY valid JSON:
         })
 
     def _get_vol_metrics(self) -> str:
+        if self.rate_history is not None:
+            try:
+                from analytics.volatility import compute_vol_metrics
+                result = compute_vol_metrics(self.rate_history)
+                if result:
+                    return json.dumps({
+                        # "move_index" kept for backward compatibility with
+                        # RiskReport.move_index and downstream consumers —
+                        # this is realized vol, NOT the ICE BofA MOVE index
+                        # (unavailable via FRED). See analytics/volatility.py.
+                        "move_index": result["realized_vol_bps"],
+                        "realized_vol_bps": result["realized_vol_bps"],
+                        "vol_percentile": result["vol_percentile"],
+                        "vol_regime": result["vol_regime"],
+                        "source": "realized",
+                        "interpretation": (
+                            f"Realized {result['window_days']}-day rate volatility is "
+                            f"{result['realized_vol_bps']:.1f}bps annualized "
+                            f"({result['vol_percentile']:.0f}th percentile of trailing "
+                            f"history) — regime: {result['vol_regime']}."
+                        ),
+                    })
+            except Exception as exc:
+                logger.warning("Realized vol computation failed: %s", exc)
+
         return json.dumps({
             "move_index": 128.4,
             "vol_regime": "elevated",
             "sofr_1m_vol_bps": 14.2,
+            "source": "synthetic",
             "interpretation": "MOVE at 128 is elevated — warrants smaller position sizes.",
         })
 
